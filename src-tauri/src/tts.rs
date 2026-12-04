@@ -32,6 +32,11 @@ pub fn pick_voice(voices: &[(String, String)], lang: &str) -> Option<String> {
         .or_else(|| voices.iter().find(|(n, l)| l.starts_with(prefix) && n.contains('(')).map(|(n, _)| n.clone()))
 }
 
+/// still reading the last reply aloud?
+pub fn speaking() -> bool {
+    CURRENT.lock().unwrap().as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)))
+}
+
 pub fn stop() {
     if let Some(mut c) = CURRENT.lock().unwrap().take() {
         let _ = c.kill();

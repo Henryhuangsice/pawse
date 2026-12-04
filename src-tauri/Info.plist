@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- merged into the app bundle's Info.plist by Tauri; needed for voice mode -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Pawse listens only while voice mode is on (⌃⌥V), so you can talk to your pet. 语音模式开启时才会使用麦克风。</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Pawse turns what you say into text while voice mode is on. 语音模式开启时把你说的话转成文字。</string>
+</dict>
+</plist>

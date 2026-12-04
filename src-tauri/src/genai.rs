@@ -12,8 +12,9 @@ use serde_json::{json, Value};
 use crate::custom::png_data_url;
 
 const SERVICE: &str = "io.github.pawse.desktop";
-/// key slots in the keychain; "dashscope" and "openai" keys are shared by image generation and chat
-pub const PROVIDERS: [&str; 6] = ["dashscope", "openai", "deepseek", "zhipu", "siliconflow", "custom"];
+/// key slots in the keychain; "dashscope" and "openai" keys are shared by image generation and chat,
+/// "siliconflow" / "openai" also by speech recognition; "amap" is the optional 高德 place-search key
+pub const PROVIDERS: [&str; 7] = ["dashscope", "openai", "deepseek", "zhipu", "siliconflow", "custom", "amap"];
 
 fn entry(provider: &str) -> Result<keyring::Entry, String> {
     if !PROVIDERS.contains(&provider) {

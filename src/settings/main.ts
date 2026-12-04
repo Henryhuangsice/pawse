@@ -4,7 +4,7 @@ import { emitTo } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   loadConfig, onConfigChange, saveConfig, ACCESSORIES, AI_PROVIDERS, CHAT_DEFAULT_MODEL, CHAT_KEY, CHAT_KEY_SLOT, CHAT_PROVIDERS,
-  LAUNCHER_KEY, PET_KINDS, REMINDER_KINDS, ROAM_PRESETS,
+  LAUNCHER_KEY, PET_KINDS, REMINDER_KINDS, ROAM_PRESETS, VOICE_ENGINES, VOICE_KEY,
   type Accessory, type AiProvider, type AppConfig, type ChatProvider, type CustomPetMeta, type EveningCat, type Lang, type PetKind, type Rect01,
 } from '../shared/config';
 import { chatRequest, explainError, visible } from '../pet/chat';
@@ -123,6 +123,7 @@ function render() {
     </section>
 
     ${chatSection()}
+    ${voiceSection()}
     ${aiSection()}
 
     <section class="next">
@@ -205,7 +206,58 @@ function eveningSection() {
         ${check('eveOffer', e.offerAtClockOut, t('settings.eveningOffer'))}
         <p class="hint">${t('settings.eveningHint')}</p>
       </fieldset>
+      <div class="row">
+        <span>${t('settings.amapKey')}</span>
+        <input id="amapKey" type="password" autocomplete="off" placeholder="${escapeAttr(keys.amap ? t('settings.aiKeySaved') + ' ✓' : t('settings.aiKeyPh'))}"/>
+        <button id="amapKeySave" class="mini">${t('settings.aiKeySave')}</button>
+        ${keys.amap ? `<button id="amapKeyClear" class="mini">${t('settings.aiKeyClear')}</button>` : ''}
+      </div>
+      <p class="hint">${t('settings.amapHint')}</p>
     </section>`;
+}
+
+function voiceSection() {
+  const v = cfg.voice;
+  const engineLabel = (e: (typeof VOICE_ENGINES)[number]) => {
+    const slot = e === 'siliconflow' || e === 'openai' ? e : null;
+    return `${t(`settings.voiceEngine.${e}`)}${slot && keys[slot] ? ' ✓' : ''}`;
+  };
+  return `
+    <section id="voiceSection">
+      <h2>🎙 ${t('menu.voice')}</h2>
+      <p class="desc">${t('settings.voiceDesc', { key: VOICE_KEY })}</p>
+      ${check('voiceOn', v.enabled, t('settings.voiceOn', { key: VOICE_KEY }))}
+      <fieldset ${v.enabled ? '' : 'disabled'}>
+        <label class="row"><span>${t('settings.voiceEngine')}</span>
+          <select id="voiceEngine">
+            ${VOICE_ENGINES.map((e) => `<option value="${e}" ${v.engine === e ? 'selected' : ''}>${escapeAttr(engineLabel(e))}</option>`).join('')}
+          </select></label>
+        <p class="hint">${t('settings.voiceEngineHint')}</p>
+        <div class="proactive-row">${t('settings.voiceIdle', { n: minutes('voiceIdle', v.idleSec, 15, 300) })}</div>
+      </fieldset>
+    </section>`;
+}
+
+function bindVoice() {
+  const $in = <T extends HTMLElement = HTMLInputElement>(id: string) => app.querySelector<T>(`#${id}`);
+  const vo = (patch: Partial<AppConfig['voice']>, rerender = false) => update({ voice: { ...cfg.voice, ...patch } }, rerender);
+  $in('voiceOn')?.addEventListener('change', (e) => vo({ enabled: (e.target as HTMLInputElement).checked }, true));
+  $in('voiceEngine')?.addEventListener('change', (e) => vo({ engine: (e.target as HTMLSelectElement).value as AppConfig['voice']['engine'] }));
+  $in('voiceIdle')?.addEventListener('change', (e) => vo({ idleSec: clampNum(e.target as HTMLInputElement, 15, 300) }));
+
+  const keyIn = $in('amapKey');
+  const saveKey = async (key: string) => {
+    try {
+      await invoke('set_api_key', { provider: 'amap', key });
+      keys = await invoke<Record<string, boolean>>('api_key_status');
+      flashToast(key ? t('settings.aiKeySaved') : t('settings.saved'));
+    } catch (e) {
+      flashToast(String(e));
+    }
+  };
+  $in('amapKeySave')?.addEventListener('click', () => keyIn?.value.trim() && void saveKey(keyIn.value));
+  keyIn?.addEventListener('keydown', (e) => e.key === 'Enter' && keyIn.value.trim() && void saveKey(keyIn.value));
+  $in('amapKeyClear')?.addEventListener('click', () => void saveKey(''));
 }
 
 function bindEvening() {
@@ -587,6 +639,7 @@ function bind() {
   onChange('avoid', (el) => update({ avoidActiveWindow: el.checked }));
   bindChat();
   bindEvening();
+  bindVoice();
 }
 
 const clampNum = (el: HTMLInputElement, lo: number, hi: number) => {

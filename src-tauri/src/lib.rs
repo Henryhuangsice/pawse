@@ -13,11 +13,16 @@
 //! text-to-image with the user's own key kept in the OS keychain (`genai.rs`).
 //! M4 adds AI chat over any OpenAI-compatible endpoint, local Ollama included (`chat.rs`),
 //! with the conversation and a long-term summary kept in local SQLite (`memory.rs`).
+//! Voice mode: a global shortcut toggles hands-free talking; speech is recognized in the
+//! WebView when it can, otherwise by a cloud service (`stt.rs`). Weather (`weather.rs`) and
+//! place search (`places.rs`) answer "明天会下雨吗" / "附近的咖啡馆" in chat and voice.
 
 mod chat;
 mod custom;
 mod genai;
 mod memory;
+mod places;
+mod stt;
 mod system;
 mod tts;
 mod weather;
@@ -41,6 +46,8 @@ const TRAY: &str = "main";
 const LAUNCHER_SHORTCUT: &str = "ctrl+alt+KeyP";
 /// Opens the chat box. ⌃⌥C on macOS, Ctrl+Alt+C elsewhere.
 const CHAT_SHORTCUT: &str = "ctrl+alt+KeyC";
+/// Starts / stops voice mode. ⌃⌥V on macOS, Ctrl+Alt+V elsewhere.
+const VOICE_SHORTCUT: &str = "ctrl+alt+KeyV";
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 struct Rect {
@@ -278,8 +285,23 @@ async fn weather_now(city: String, lang: String) -> Result<weather::Weather, Str
 }
 
 #[tauri::command]
+async fn places_search(query: String, city: String, lang: String, market: String) -> Result<places::PlaceResult, String> {
+    places::search(&query, &city, &lang, &market).await
+}
+
+#[tauri::command]
+async fn stt_transcribe(provider: String, audio: String, lang: String) -> Result<String, String> {
+    stt::transcribe(&provider, &audio, &lang).await
+}
+
+#[tauri::command]
 fn tts_speak(text: String, lang: String) -> Result<(), String> {
     tts::speak(&text, &lang)
+}
+
+#[tauri::command]
+fn tts_speaking() -> bool {
+    tts::speaking()
 }
 
 #[tauri::command]
@@ -429,12 +451,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcuts([LAUNCHER_SHORTCUT, CHAT_SHORTCUT])
+                .with_shortcuts([LAUNCHER_SHORTCUT, CHAT_SHORTCUT, VOICE_SHORTCUT])
                 .expect("valid shortcuts")
                 .with_handler(|app, shortcut, event| {
                     if event.state() == ShortcutState::Pressed {
                         let _ = set_pet_visible(app, Some(true));
-                        let ev = if shortcut.key == tauri_plugin_global_shortcut::Code::KeyC { "open-chat" } else { "open-launcher" };
+                        let ev = match shortcut.key {
+                            tauri_plugin_global_shortcut::Code::KeyC => "open-chat",
+                            tauri_plugin_global_shortcut::Code::KeyV => "toggle-voice",
+                            _ => "open-launcher",
+                        };
                         let _ = app.emit_to(EventTarget::webview_window(PET), ev, ());
                     }
                 })
@@ -471,7 +497,10 @@ pub fn run() {
             chat_cancel,
             tts_speak,
             weather_now,
+            places_search,
+            stt_transcribe,
             tts_stop,
+            tts_speaking,
             chat_log,
             chat_recent,
             chat_after,

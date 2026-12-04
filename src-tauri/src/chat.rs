@@ -3,7 +3,7 @@
 //! Local Ollama (free, nothing leaves the machine) and the cloud services all speak the
 //! `/chat/completions` protocol, so a provider is just a base URL plus a keychain slot.
 //! Tokens are streamed to the webview as `chat-delta` events, and tool calls (open an app,
-//! set a timer) come back to the frontend, which runs them itself.
+//! set a timer, look up the weather or a place) come back to the frontend, which runs them itself.
 
 use std::{collections::HashSet, sync::Mutex, time::Duration};
 
@@ -127,6 +127,35 @@ fn tools_schema() -> Value {
                         "note": { "type": "string", "description": "what to remind about, short" }
                     },
                     "required": ["minutes"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_weather",
+                "description": "Look up current weather and the forecast for today, tomorrow or the day after.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "city": { "type": "string", "description": "city name; omit for the user's own city" },
+                        "day": { "type": "integer", "description": "0 = today, 1 = tomorrow, 2 = the day after" }
+                    }
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "search_places",
+                "description": "Find places on the map: a landmark, an address, or a kind of place such as cafés or hot pot.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "what to look for, e.g. \"咖啡馆\" or \"West Lake\"" },
+                        "city": { "type": "string", "description": "city to search in; omit for the user's own city" }
+                    },
+                    "required": ["query"]
                 }
             }
         }

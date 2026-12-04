@@ -33,6 +33,12 @@ export const CHAT_KEY_SLOT: Record<ChatProvider, string | null> = {
   openai: 'openai',
   custom: 'custom',
 };
+/** voice mode: who turns speech into text. auto = the WebView's own recognizer when it has
+ * one, else SiliconFlow (free key) or OpenAI, whichever key is saved */
+export type VoiceEngine = 'auto' | 'system' | 'siliconflow' | 'openai';
+export const VOICE_ENGINES: VoiceEngine[] = ['auto', 'system', 'siliconflow', 'openai'];
+/** Global shortcut that starts / stops voice mode (registered in src-tauri/src/lib.rs). */
+export const VOICE_KEY = navigator.platform.startsWith('Mac') ? '⌃⌥V' : 'Ctrl+Alt+V';
 /** after-work idea categories (M5) */
 export type EveningCat = 'eat' | 'drink' | 'move' | 'show' | 'stroll' | 'home';
 const EVENING_CATS: EveningCat[] = ['eat', 'drink', 'move', 'show', 'stroll', 'home'];
@@ -142,6 +148,13 @@ export interface AppConfig {
     /** read replies aloud with the system voice (free, offline) */
     speak: boolean;
   };
+  /** hands-free talking: ⌃⌥V (or the menu) starts it, saying “关闭语音” / ⌃⌥V again / silence stops it */
+  voice: {
+    enabled: boolean;
+    engine: VoiceEngine;
+    /** stop listening after this many seconds without speech */
+    idleSec: number;
+  };
   /** “下班去哪儿” (M5): weather from Open-Meteo, places via map / ticket site searches */
   evening: {
     enabled: boolean;
@@ -195,6 +208,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     proactivePerDay: 0,
     speak: false,
   },
+  voice: { enabled: true, engine: 'auto', idleSec: 45 },
   evening: { enabled: true, city: '', market: 'auto', likes: [], offerAtClockOut: true },
 };
 
@@ -257,6 +271,11 @@ export function normalizeConfig(raw: unknown): AppConfig {
       openai: { model: modelName(obj(obj(r.ai).openai).model) },
     },
     chat: normalizeChat(obj(r.chat)),
+    voice: {
+      enabled: bool(obj(r.voice).enabled, true),
+      engine: VOICE_ENGINES.includes(obj(r.voice).engine) ? obj(r.voice).engine : 'auto',
+      idleSec: Math.round(clamp(num(obj(r.voice).idleSec, 45), 15, 300)),
+    },
     evening: normalizeEvening(obj(r.evening)),
   };
 }

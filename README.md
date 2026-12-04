@@ -47,7 +47,7 @@ Pawse 是一只住在你桌面角落的小宠物，可以是像素飞猫、宇�
   - 智谱 GLM-4.7-Flash、硅基流动：有免费额度，注册拿个 Key 就能用。
   - 也可以接 DeepSeek、通义千问、OpenAI 或任意兼容 OpenAI 的接口。
 - 🔑 所有 API Key 都存在系统钥匙串里。
-- 🔊 朗读回复用系统自带的声音，免费、不联网。语音输入用 macOS 听写，连按两下 Fn。
+- 🔊 朗读回复用系统自带的声音，免费、不联网。
 - ⚡ 本地指令：「打开微信」「十分钟后提醒我喝水」这类话直接在本机执行，不花 token。
 - 🎭 人格卡：可以设定性格、说话风格、不要做的事。
 - 🧠 记忆：只存在本机。设置里可以查看、修改、清空。
@@ -60,6 +60,15 @@ Pawse 是一只住在你桌面角落的小宠物，可以是像素飞猫、宇�
   - 国内：高德、小红书、大麦。
   - 海外：Google Maps、Yelp、Ticketmaster。
 - 🆓 天气来自 [Open-Meteo](https://open-meteo.com)，不用 Key，不读取定位。
+
+**语音对话 · 查天气 · 查地点**
+- 🎙 按 ⌃⌥V（或右键菜单、聊天框里的 🎙）开始语音对话，直接说话就行；再按一次 ⌃⌥V、说“关闭语音 / 再见”、或一段时间不说话就自动关闭。
+  - 回复会读出来，读完再接着听，不会听到自己的声音。
+  - 语音识别：能用系统自带的就用；否则用硅基流动 SenseVoice（免费，和聊天共用 Key）或 OpenAI。只有你说的那一句会被发出去，语音模式关着时不用麦克风。
+- ⛅ “明天北京天气怎么样”“会下雨吗”“weather in Tokyo tomorrow”：今天到后天的预报，下雨提醒带伞。
+- 📍 “西湖在哪”“附近的咖啡馆”“国贸附近的火锅”：列出地点、距离，点一下在高德 / Google 地图打开。
+  - 默认用 OpenStreetMap，免费；国内可以在设置里填一个高德 Web 服务 Key，结果更准。
+- 这些常用说法在本地识别，不花 token；接了聊天模型时，模型也能通过工具调用查天气、找地方。
 
 ### 开发
 
@@ -139,7 +148,7 @@ Pawse is a little pet that lives in a corner of your desktop: a pixel flying cat
   - Zhipu GLM-4.7-Flash and SiliconFlow: free tiers; sign up and paste a key.
   - DeepSeek, Qwen, OpenAI, or any OpenAI-compatible endpoint also work.
 - 🔑 Every API key is kept in the system keychain.
-- 🔊 Replies can be read aloud with the system voice, free and offline. To talk instead of type, use macOS Dictation (press Fn twice).
+- 🔊 Replies can be read aloud with the system voice, free and offline.
 - ⚡ Local commands: things like "open Slack" or "remind me in 10 minutes to drink water" run on your computer and cost no tokens.
 - 🎭 Persona card: set its personality, speaking style, and things to avoid.
 - 🧠 Memory stays on your computer. You can view, edit or clear it in Settings.
@@ -152,6 +161,15 @@ Pawse is a little pet that lives in a corner of your desktop: a pixel flying cat
   - Outside China: Google Maps, Yelp, Ticketmaster.
   - In China: Amap, Xiaohongshu, Damai.
 - 🆓 Weather comes from [Open-Meteo](https://open-meteo.com). No key needed, and your location is never read.
+
+**Voice · weather · places**
+- 🎙 Press ⌃⌥V (or use the menu, or 🎙 in the chat box) and just talk. Press ⌃⌥V again, say "stop listening" / "goodbye", or stay quiet for a while to stop.
+  - Replies are read aloud, and the pet listens again once it has finished, so it never hears itself.
+  - Speech recognition: the built-in recognizer when available, otherwise SiliconFlow SenseVoice (free, same key as chat) or OpenAI. Only the sentence you said is sent, and the microphone is off whenever voice mode is.
+- ⛅ "Weather tomorrow?", "will it rain?", "weather in Tokyo tomorrow": forecast for today to the day after, with an umbrella reminder.
+- 📍 "Where is the Eiffel Tower", "coffee near me": places with distances; click one to open it in Google Maps / Amap.
+  - OpenStreetMap by default, free; in mainland China an optional Amap web-service key gives better results.
+- These phrases are understood locally (no tokens); with a chat model connected, the model can also look up weather and places through tool calls.
 
 ### Development
 

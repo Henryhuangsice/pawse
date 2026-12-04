@@ -113,7 +113,7 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
       case 'import_pet_pack':
         return null;
       case 'api_key_status':
-        return Object.fromEntries(['dashscope', 'openai', 'deepseek', 'zhipu', 'siliconflow', 'custom'].map((p) => [p, localStorage.getItem(`pawse-key-${p}`) === '1']));
+        return Object.fromEntries(['dashscope', 'openai', 'deepseek', 'zhipu', 'siliconflow', 'custom', 'amap'].map((p) => [p, localStorage.getItem(`pawse-key-${p}`) === '1']));
       case 'set_api_key':
         // only a flag — never store a key in the browser
         localStorage.setItem(`pawse-key-${args.provider}`, args.key ? '1' : '0');
@@ -159,8 +159,26 @@ if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
         return {
           place: { name: args.city.replace(/市$/, ''), country: cn ? '中国' : 'United Kingdom', country_code: cn ? 'CN' : 'GB', lat: 31.2, lon: 121.4 },
           temp: 19, feels: 18, code: 3, rain_chance: 10, precipitation: 0, wind: 8, is_day: false,
+          daily: [0, 1, 2].map((d) => ({
+            date: new Date(Date.now() + d * 86400_000).toISOString().slice(0, 10),
+            code: [3, 61, 1][d], max: [21, 17, 23][d], min: [13, 11, 12][d], rain_chance: [10, 80, 5][d],
+          })),
         };
       }
+      // window.__shimPlaces can override; default: three made-up places, none for "nothing"
+      case 'places_search': {
+        await new Promise((r) => setTimeout(r, 300));
+        const hook = (window as any).__shimPlaces;
+        if (hook) return hook(args);
+        const pois = /nothing|没有/.test(args.query) ? [] : [1, 2, 3].map((i) => ({
+          name: `${args.query} ${i}`, address: `${args.city || 'Somewhere'} · ${i * 3} Example Rd`,
+          lat: 31.2 + i / 100, lon: 121.4 + i / 100, kind: 'cafe', tel: '', distance: args.city ? i * 800 : null,
+        }));
+        return { pois, source: 'osm', city: args.city ? { name: args.city, country: '', country_code: /[\u4e00-\u9fff]/.test(args.city) ? 'CN' : 'GB', lat: 31.2, lon: 121.4 } : null };
+      }
+      // window.__shimHeard: what the fake cloud recognizer "heard"
+      case 'stt_transcribe': return (window as any).__shimHeard ?? '';
+      case 'tts_speaking': return false;
       case 'chat_log': {
         const log = chatLog();
         const id = (log[log.length - 1]?.id ?? 0) + 1;

@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
-  loadConfig, onConfigChange, saveConfig, CHAT_KEY, LAUNCHER_KEY, PET_KINDS,
+  loadConfig, onConfigChange, saveConfig, CHAT_KEY, LAUNCHER_KEY, PET_KINDS, VOICE_KEY,
   type AppConfig, type CustomPetMeta, type PetKind, type ReminderKind,
 } from '../shared/config';
 import { line, locale, petName, setLang, t, type LineKind } from '../shared/i18n';
@@ -13,6 +13,7 @@ import { loadImage } from '../shared/image';
 import { Companion, type CompanionEvent, type Presence } from './companion';
 import { Chat } from './chat';
 import { Evening } from './evening';
+import { Voice } from './voice';
 import { openRoamEditor } from './roamEditor';
 
 const BASE = 120; // pet art size in px at scale 1
@@ -66,6 +67,7 @@ class Pet {
   chat: Chat | null = null;
   /** the “tonight” card (M5), created in boot() */
   evening: Evening | null = null;
+  voice: Voice | null = null;
 
   petEl = $<HTMLDivElement>('#pet');
   artEl = $<HTMLDivElement>('#pet-art');
@@ -443,6 +445,7 @@ class Pet {
     this.menuEl.innerHTML = `
       <div class="menu-title">${escapeHtml(this.name)}</div>
       ${this.cfg.chat.enabled ? `<button data-a="chat">💬 ${t('menu.chat')} <kbd>${CHAT_KEY}</kbd></button>` : ''}
+      ${this.cfg.voice.enabled ? `<button data-a="voice">🎙 ${this.voice?.on ? t('menu.voiceOff') : t('menu.voice')} <kbd>${VOICE_KEY}</kbd></button>` : ''}
       ${this.cfg.evening.enabled ? `<button data-a="evening">🌆 ${t('menu.evening')}</button>` : ''}
       <button data-a="pet">🤚 ${t('menu.pet')}</button>
       <button data-a="${sleeping ? 'wake' : 'sleep'}">${sleeping ? '☀️ ' + t('menu.wake') : '💤 ' + t('menu.sleep')}</button>
@@ -538,6 +541,7 @@ class Pet {
     switch (a) {
       case 'chat': this.evening?.close(); void this.chat?.show(); break;
       case 'evening': this.showEvening(); break;
+      case 'voice': this.voice?.toggle(); this.chat?.refresh(); break;
       case 'pet': this.onPetted(now); break;
       case 'sleep': this.setState('sleep', rand(40, 90)); this.say(line('sleep', this.lineKind)); break;
       case 'wake': this.onClick(now); break;
@@ -597,6 +601,7 @@ class Pet {
     if (prev.pet.scale !== next.pet.scale) this.applyScale();
     this.chat?.refresh();
     if (!next.chat.enabled) this.chat?.close();
+    if (!next.voice.enabled) this.voice?.stop('manual');
     if (!next.evening.enabled) this.evening?.close();
     else if (this.evening?.open) this.evening.render();
     if (JSON.stringify(prev.roam) !== JSON.stringify(next.roam) && !this.inBounds()) this.walkBack();
@@ -623,6 +628,7 @@ class Pet {
     }
     this.chat?.position();
     this.evening?.position();
+    this.voice?.position();
     this.syncHitRegions(now);
   }
 
@@ -634,6 +640,7 @@ class Pet {
     if (this.menuOpen) rects.push(toBox(this.menuEl.getBoundingClientRect()));
     if (this.chat?.open) rects.push(toBox(this.chat.el.getBoundingClientRect()));
     if (this.evening?.open) rects.push(toBox(this.evening.el.getBoundingClientRect()));
+    if (this.voice?.on) rects.push(toBox(this.voice.el.getBoundingClientRect()));
     const key = rects.map((r) => `${r.x | 0},${r.y | 0},${r.w | 0},${r.h | 0}`).join(';');
     if (key === this.lastSentHit) return;
     this.lastSentHit = key;
@@ -818,6 +825,8 @@ async function boot() {
     ask: (text, actions, onTimeout, ms) => pet.ask(text, actions, onTimeout, ms),
     wake: () => { if (pet.state === 'sleep') pet.setState('idle', 3); },
     openEvening: () => pet.showEvening(),
+    toggleVoice: () => pet.voice?.toggle(),
+    get voiceOn() { return !!pet.voice?.on; },
   }, () => (pet.customPet ? (locale() === 'zh' ? '用户自己做的形象' : 'a picture the user made') : t(`kind.${pet.cfg.pet.kind}`)));
   pet.evening = new Evening({
     get cfg() { return pet.cfg; },
@@ -826,6 +835,27 @@ async function boot() {
     get size() { return pet.size; },
     react: (r) => pet.anim.react(r),
     say: (text, ms) => pet.say(text, ms),
+  });
+  pet.voice = new Voice({
+    get cfg() { return pet.cfg; },
+    get x() { return pet.x; },
+    get y() { return pet.y; },
+    get size() { return pet.size; },
+    say: (text, ms) => pet.say(text, ms),
+    react: (r) => pet.anim.react(r),
+    talk: (ms) => pet.anim.talk(ms),
+    wake: () => { if (pet.state === 'sleep' || pet.state === 'walk') pet.setState('idle', 3); },
+    send: async (text) => {
+      if (!pet.chat) return null;
+      // keep the pet still and attentive while you talk to it
+      if (pet.state === 'walk' || pet.state === 'sleep') pet.setState('idle', 6);
+      return pet.chat.send(text);
+    },
+  });
+  await listen('toggle-voice', () => {
+    pet.closeMenu();
+    pet.voice?.toggle();
+    pet.chat?.refresh();
   });
   await listen('open-chat', () => {
     if (!pet.cfg.chat.enabled) { pet.say(t('chat.off')); return; }

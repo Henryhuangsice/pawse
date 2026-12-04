@@ -41,6 +41,20 @@ export async function speak(text: string, lang: 'zh' | 'en') {
   synth.speak(u);
 }
 
+/** speak, then resolve once the voice has finished (voice mode listens again after that) */
+export async function speakAndWait(text: string, lang: 'zh' | 'en', maxMs = 60_000) {
+  if (!speakable(text)) return;
+  await speak(text, lang);
+  const start = Date.now();
+  const busy = async () => {
+    if (native) return invoke<boolean>('tts_speaking').catch(() => false);
+    return !!window.speechSynthesis?.speaking;
+  };
+  // give the voice a moment to start before asking whether it is done
+  await new Promise((r) => setTimeout(r, 250));
+  while (Date.now() - start < maxMs && (await busy())) await new Promise((r) => setTimeout(r, 150));
+}
+
 export function stopSpeaking() {
   if (native) void invoke('tts_stop').catch(() => {});
   window.speechSynthesis?.cancel();

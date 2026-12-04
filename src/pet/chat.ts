@@ -14,10 +14,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { saveConfig, CHAT_DEFAULT_MODEL, CHAT_KEY_SLOT, type AppConfig, type ChatProvider } from '../shared/config';
+import { saveConfig, CHAT_DEFAULT_MODEL, CHAT_KEY_SLOT, VOICE_KEY, type AppConfig, type ChatProvider } from '../shared/config';
 import { line, locale, t, type LineKind } from '../shared/i18n';
 import { parseIntent, resolveOpen, type Intent } from './intents';
 import { speak, stopSpeaking } from './speech';
+import { lookPlace, lookWeather, type LookupOut } from './lookup';
 
 const CONTEXT_MESSAGES = 12;
 const CONTEXT_HOURS = 6;
@@ -54,6 +55,9 @@ export interface ChatHost {
   wake(): void;
   /** show the “tonight” card (M5); false when that feature is off */
   openEvening(): boolean;
+  /** voice mode on / off (🎙 in the header) */
+  toggleVoice(): void;
+  readonly voiceOn: boolean;
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -100,7 +104,7 @@ export function systemPrompt(cfg: AppConfig, name: string, kind: LineKind, kindL
       '- 关心用户但不制造依赖：不说“只有我懂你”“别离开我”这类话；适时鼓励用户休息、按时下班、多和朋友家人联系。',
       '- 健康、法律、财务问题只给一般性建议，并建议咨询专业人士。',
       '- 如果用户流露出想伤害自己或非常痛苦，认真温和地回应，建议马上联系身边信任的人或心理援助热线（中国大陆 12356，美国 988）。',
-      '- 用户要打开应用或网站时调用 open_app；要过一段时间提醒时调用 set_timer。',
+      '- 用户要打开应用或网站时调用 open_app；要过一段时间提醒时调用 set_timer；问天气调用 get_weather；找地方、问某地在哪调用 search_places。不要自己编天气和地址。',
       `现在是${when}。`,
       summary && `你记得的关于用户的事：\n${summary}`,
     ].filter(Boolean).join('\n');
@@ -117,7 +121,7 @@ export function systemPrompt(cfg: AppConfig, name: string, kind: LineKind, kindL
     '- Care without fostering dependence: never say things like "only I understand you"; encourage breaks, leaving work on time and time with friends and family.',
     '- For health, legal or money questions give general guidance only and suggest a professional.',
     '- If the user hints at self-harm or deep distress, respond seriously and kindly and suggest reaching out to someone they trust or a crisis line (US 988, or a local one).',
-    '- Call open_app to open an app or website, set_timer to remind them after some minutes.',
+    '- Call open_app to open an app or website, set_timer to remind them after some minutes, get_weather for weather, search_places to find a place. Never make up weather or addresses.',
     `It is now ${when}.`,
     summary && `What you remember about the user:\n${summary}`,
   ].filter(Boolean).join('\n');
@@ -176,12 +180,14 @@ export class Chat {
   private summarizing = false;
   private logChain: Promise<unknown> = Promise.resolve();
   private keys: Record<string, boolean> = {};
+  /** voice mode is talking: it reads replies itself and waits for them to finish */
+  handsFree = false;
 
   constructor(private host: ChatHost, private kindLabel: () => string) {
     this.el = document.createElement('div');
     this.el.className = 'chat hidden';
     this.el.innerHTML = `
-      <div class="chat-head"><span class="chat-name"></span><button class="chat-speak" type="button"></button><button class="chat-x" aria-label="${t('chat.close')}">✕</button></div>
+      <div class="chat-head"><span class="chat-name"></span><button class="chat-mic" type="button"></button><button class="chat-speak" type="button"></button><button class="chat-x" aria-label="${t('chat.close')}">✕</button></div>
       <div class="chat-log" role="log" aria-live="polite"></div>
       <form class="chat-input">
         <textarea rows="1" maxlength="1000"></textarea>
@@ -195,6 +201,7 @@ export class Chat {
     this.footEl = this.el.querySelector('.chat-foot')!;
 
     this.el.querySelector('.chat-x')!.addEventListener('click', () => this.close());
+    this.el.querySelector('.chat-mic')!.addEventListener('click', () => { this.host.toggleVoice(); setTimeout(() => this.refresh(), 50); });
     this.el.querySelector('.chat-speak')!.addEventListener('click', () => {
       const c = this.host.cfg;
       if (c.chat.speak) stopSpeaking();
@@ -216,7 +223,10 @@ export class Chat {
     });
     this.input.addEventListener('input', () => this.autosize());
     this.el.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('[data-a=settings]')) void invoke('open_settings');
+      const target = e.target as HTMLElement;
+      if (target.closest('[data-a=settings]')) void invoke('open_settings');
+      const link = target.closest<HTMLElement>('[data-url]');
+      if (link?.dataset.url) void invoke('launch', { target: link.dataset.url }).then(() => this.host.react('happy'), () => {});
     });
 
     void listen<{ id: string; text: string }>('chat-delta', (e) => this.onDelta(e.payload));
@@ -257,6 +267,12 @@ export class Chat {
     this.el.querySelector('.chat-name')!.textContent = this.host.name;
     this.input.placeholder = t('chat.ph', { name: this.host.name });
     this.input.title = t('chat.dictate');
+    const mic = this.el.querySelector<HTMLButtonElement>('.chat-mic')!;
+    mic.textContent = '🎙';
+    mic.hidden = !this.host.cfg.voice.enabled;
+    mic.classList.toggle('on', this.host.voiceOn);
+    mic.title = this.host.voiceOn ? t('voice.micOn') : t('voice.micOff', { key: VOICE_KEY });
+    mic.setAttribute('aria-pressed', String(this.host.voiceOn));
     const sp = this.el.querySelector<HTMLButtonElement>('.chat-speak')!;
     sp.textContent = c.speak ? '🔊' : '🔈';
     sp.classList.toggle('on', c.speak);
@@ -311,6 +327,16 @@ export class Chat {
     this.scroll();
   }
 
+  /** links under a reply (place results) */
+  private addCard(after: HTMLElement | null, html: string) {
+    const el = document.createElement('div');
+    el.className = 'msg assistant card';
+    el.innerHTML = html;
+    if (after?.parentElement === this.logEl) after.after(el);
+    else this.logEl.appendChild(el);
+    this.scroll();
+  }
+
   private addMsg(role: Role | 'err', text: string) {
     this.logEl.querySelector('.hello')?.remove();
     const el = document.createElement('div');
@@ -343,9 +369,10 @@ export class Chat {
   }
 
   // ---------- sending ----------
-  async send(raw: string) {
+  /** returns what the pet answered (for voice mode), or null if nothing was sent */
+  async send(raw: string): Promise<string | null> {
     const text = raw.trim();
-    if (!text || this.pending) return;
+    if (!text || this.pending) return null;
     this.input.value = '';
     this.autosize();
     this.lastChatAt = Date.now();
@@ -354,16 +381,19 @@ export class Chat {
 
     const intent = parseIntent(text);
     if (intent) {
-      const reply = await this.runIntent(intent);
+      if (intent.type === 'weather' || intent.type === 'place') this.host.talk(600);
+      const out = await this.runIntent(intent);
+      const { text: reply, card } = typeof out === 'string' ? { text: out, card: undefined } : out;
       this.push('assistant', reply);
+      if (card && this.open) this.addCard(null, card);
       this.host.talk(Math.min(1500, 90 * reply.length));
       this.speakReply(reply);
-      return;
+      return reply;
     }
     const cfg = this.host.cfg;
     if (!cfg.chat.enabled) {
       this.addMsg('err', t('chat.off'));
-      return;
+      return t('chat.off');
     }
 
     const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -376,23 +406,30 @@ export class Chat {
       const system = systemPrompt(cfg, this.host.name, this.host.lineKind, this.kindLabel(), summary);
       const r = await invoke<Reply>('chat_send', chatRequest(cfg, id, [{ role: 'system', content: system }, ...this.context()], { tools: true }));
       let reply = visible(r.text).trim();
+      const cards: string[] = [];
       for (const call of r.tool_calls ?? []) {
-        const out = await this.runTool(call.name, call.arguments);
-        reply = reply ? `${reply}\n${out}` : out;
+        const res = await this.runTool(call.name, call.arguments);
+        const out = typeof res === 'string' ? res : res.text;
+        if (typeof res !== 'string' && res.card) cards.push(res.card);
+        if (out) reply = reply ? `${reply}\n${out}` : out;
       }
       if (!reply) reply = r.cancelled ? '…' : '(·ω·)';
       el.textContent = reply;
       el.classList.remove('streaming');
+      cards.reverse().forEach((c) => this.addCard(el, c));
       this.pending = null;
       // the element is already on screen; record it without adding a second copy
       this.push('assistant', reply, false);
       this.host.talk(800);
       if (!r.cancelled) this.speakReply(reply);
       void this.maybeSummarize();
+      return r.cancelled ? null : reply;
     } catch (e) {
       el.remove();
-      const err = this.addMsg('err', explainError(cfg, e));
+      const msg = explainError(cfg, e);
+      const err = this.addMsg('err', msg);
       err.insertAdjacentHTML('beforeend', ` <button class="msg-link" data-a="settings">${t('chat.openSettings')}</button>`);
+      return msg;
     } finally {
       this.pending = null;
       this.refresh();
@@ -402,7 +439,7 @@ export class Chat {
 
   /** read a reply aloud when the 🔊 toggle is on and the chat is still open */
   private speakReply(text: string) {
-    if (this.host.cfg.chat.speak && this.open) void speak(text, locale() === 'zh' ? 'zh' : 'en');
+    if (this.host.cfg.chat.speak && this.open && !this.handsFree) void speak(text, locale() === 'zh' ? 'zh' : 'en');
   }
 
   private onDelta(d: { id: string; text: string }) {
@@ -428,7 +465,7 @@ export class Chat {
     }
   }
 
-  private async runIntent(i: Intent): Promise<string> {
+  private async runIntent(i: Intent): Promise<string | LookupOut> {
     switch (i.type) {
       case 'open': return this.openApp(i.name);
       case 'timer': return this.addTimer(i.minutes, i.note);
@@ -445,10 +482,12 @@ export class Chat {
         if (!this.host.cfg.evening.enabled) return t('chat.eveningOff');
         setTimeout(() => this.host.openEvening(), 700);
         return t('chat.eveningReply');
+      case 'weather': return lookWeather(this.host.cfg, i.city, i.day);
+      case 'place': return lookPlace(this.host.cfg, i.query, i.city);
     }
   }
 
-  private async runTool(name: string, args: string): Promise<string> {
+  private async runTool(name: string, args: string): Promise<string | LookupOut> {
     let a: Record<string, unknown> = {};
     try { a = JSON.parse(args || '{}'); } catch { /* keep empty */ }
     if (name === 'open_app' && typeof a.name === 'string') return this.openApp(a.name);
@@ -456,6 +495,9 @@ export class Chat {
       const m = Number(a.minutes);
       if (Number.isFinite(m) && m > 0) return this.addTimer(clamp(m, 0.1, 720), typeof a.note === 'string' ? a.note.slice(0, 60) : '');
     }
+    const str = (v: unknown) => (typeof v === 'string' ? v.slice(0, 60) : '');
+    if (name === 'get_weather') return lookWeather(this.host.cfg, str(a.city), Number(a.day) || 0);
+    if (name === 'search_places' && str(a.query).trim()) return lookPlace(this.host.cfg, str(a.query), str(a.city));
     return '';
   }
 
