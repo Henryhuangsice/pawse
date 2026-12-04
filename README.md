@@ -97,7 +97,7 @@ npm run tauri build    # 打包 .app / .dmg（Windows 上是 .msi / .exe）
 - **TypeScript + Vite（无框架）**：宠物窗口每帧都要渲染，所以保持轻量。
 - **透明置顶窗口**：铺满整个屏幕，默认让点击穿透。Rust 每 33ms 检查一次鼠标位置，只有鼠标落在宠物、气泡或菜单上时才接收点击。
 
-计划见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+计划见 [docs/ROADMAP.md](docs/ROADMAP.md)。语音对话、查天气、查地点的技术说明见 [docs/VOICE_AND_LOOKUP.md](docs/VOICE_AND_LOOKUP.md)。
 
 ### 许可证
 
@@ -198,7 +198,7 @@ Config file: `~/Library/Application Support/io.github.pawse.desktop/config.json`
 - **TypeScript + Vite, no framework**: the pet window renders every frame, so it's kept lean.
 - **A transparent always-on-top window** covers the whole screen and lets clicks through by default. Every 33 ms, Rust checks where the mouse is and takes clicks only when it's over the pet, a bubble or a menu.
 
-Roadmap (in Chinese): [docs/ROADMAP.md](docs/ROADMAP.md).
+Roadmap (in Chinese): [docs/ROADMAP.md](docs/ROADMAP.md). Technical notes on voice mode, weather and place lookup (in Chinese): [docs/VOICE_AND_LOOKUP.md](docs/VOICE_AND_LOOKUP.md).
 
 ### License
 
